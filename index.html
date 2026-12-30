@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2027 創意升級 跨年河岸煙火秀</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #02040a;
+      font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .glass-bar {
+      background: rgba(10, 15, 30, 0.58);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn-launch {
+      background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+      box-shadow: 0 4px 16px rgba(245, 158, 11, 0.38);
+      transition: transform 0.12s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-launch:hover {
+      filter: brightness(1.08);
+      box-shadow: 0 6px 22px rgba(245, 158, 11, 0.52);
+    }
+
+    .btn-launch:active {
+      transform: scale(0.95);
+    }
+
+    .btn-subtle {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: background 0.18s ease, transform 0.12s ease;
+    }
+
+    .btn-subtle:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .btn-subtle:active {
+      transform: scale(0.95);
+    }
+  </style>
+</head>
+<body>
+  <!-- 主畫布 -->
+  <canvas id="sceneCanvas"></canvas>
+
+  <!-- 底部玻璃擬態控制列 -->
+  <div class="fixed bottom-3 sm:bottom-5 left-0 right-0 z-20 flex justify-center px-2.5 sm:px-4 pointer-events-none">
+    <div class="glass-bar pointer-events-auto w-full max-w-xl rounded-2xl p-1.5 sm:p-2 flex items-center gap-1.5 sm:gap-2">
+      <input
+        id="textInput"
+        type="text"
+        value="2027 創意升級"
+        maxlength="24"
+        placeholder="輸入祝福文字..."
+        aria-label="煙火文字輸入框"
+        class="flex-1 min-w-0 bg-white/10 text-white placeholder-slate-400 text-xs sm:text-sm md:text-base rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 border border-white/15 outline-none focus:border-amber-400/70 focus:bg-white/15 transition"
+      />
+      <button
+        id="launchBtn"
+        type="button"
+        class="btn-launch shrink-0 text-white font-bold text-xs sm:text-sm md:text-base px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl whitespace-nowrap"
+      >
+        施放
+      </button>
+      <button
+        id="barrageBtn"
+        type="button"
+        title="連發慶祝煙火"
+        class="btn-subtle shrink-0 text-amber-200 font-medium text-xs sm:text-sm px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl whitespace-nowrap"
+      >
+        連發
+      </button>
+      <button
+        id="soundBtn"
+        type="button"
+        title="切換音效"
+        aria-label="切換音效"
+        class="btn-subtle shrink-0 text-slate-200 font-medium text-xs sm:text-sm px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl whitespace-nowrap flex items-center justify-center gap-1"
+      >
+        <span id="soundLabel">音效開</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // 畫布與離屏快取
+      const canvas = document.getElementById('sceneCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const skyCanvas = document.createElement('canvas');
+      const skyCtx = skyCanvas.getContext('2d');
+
+      const bgCanvas = document.createElement('canvas');
+      const bgCtx = bgCanvas.getContext('2d');
+
+      const textCanvas = document.createElement('canvas');
+      const textCtx = textCanvas.getContext('2d');
+
+      // DOM 元件
+      const textInput = document.getElementById('textInput');
+      const launchBtn = document.getElementById('launchBtn');
+      const barrageBtn = document.getElementById('barrageBtn');
+      const soundBtn = document.getElementById('soundBtn');
+      const soundLabel = document.getElementById('soundLabel');
+
+      // 邏輯尺寸與裝置像素比
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let horizonY = Math.floor(H * 0.68); // 上方 68% 夜空與城市，下方 32% 河面
+
+      // 場景資料
+      let stars = [];
+      let buildings = [];
+      const rockets = [];
+      const particles = [];
+      const flashes = [];
+
+      // 煙火色彩組合（核心亮色、主色調、點綴色）
+      const PALETTES = [
+        ['#fff7d6', '#ffd166', '#ff8c42'], // 金橙暖陽
+        ['#ffe6f0', '#ff6b9d', '#c084fc'], // 粉紫浪漫
+        ['#e0f7ff', '#38bdf8', '#818cf8'], // 冰藍星海
+        ['#ecfdf5', '#34d399', '#fbbf24'], // 翠綠金粉
+        ['#fff1f2', '#fb7185', '#fde047'], // 玫瑰金紅
+        ['#f5f3ff', '#a78bfa', '#67e8f9']  // 紫晶青光
+      ];
+
+      // Web Audio API 音效合成器
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function initAudio() {
+        if (!soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextClass) {
+              audioCtx = new AudioContextClass();
+            }
+          }
+          if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+        } catch (err) {
+          // 忽略瀏覽器音效限制
+        }
+      }
+
+      function playLaunchSound() {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        try {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(160 + Math.random() * 60, now);
+          osc.frequency.exponentialRampToValueAtTime(520 + Math.random() * 140, now + 0.35);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.035, now + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        } catch (err) {
+          // 靜默處理
+        }
+      }
+
+      function playBurstSound(isBig = false) {
+        if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        try {
+          const now = audioCtx.currentTime;
+          const duration = isBig ? 0.9 : 0.55;
+          const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, isBig ? 1.8 : 2.2);
+          }
+
+          const noise = audioCtx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(isBig ? 950 : 1200, now);
+          filter.frequency.exponentialRampToValueAtTime(120, now + duration);
+
+          const gain = audioCtx.createGain();
+          gain.gain.setValueAtTime(isBig ? 0.22 : 0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(audioCtx.destination);
+          noise.start(now);
+        } catch (err) {
+          // 靜默處理
+        }
+      }
+
+      // 建立星空與多層次城市天際線資料
+      function buildSceneAssets() {
+        stars = [];
+        const starCount = Math.floor((W * horizonY) / 4800);
+        for (let i = 0; i < starCount; i++) {
+          stars.push({
+            x: Math.random() * W,
+            y: Math.random() * (horizonY * 0.85),
+            r: Math.random() * 1.4 + 0.3,
+            baseAlpha: Math.random() * 0.6 + 0.25,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+
+        buildings = [];
+        // 遠景剪影
+        let x = 0;
+        while (x < W) {
+          const bw = 28 + Math.random() * 58;
+          const bh = 36 + Math.random() * Math.min(horizonY * 0.36, 170);
+          buildings.push({
+            layer: 0,
+            x,
+            w: bw,
+            h: bh,
+            color: '#060a18',
+            windows: [],
+            hasSpire: Math.random() < 0.25
+          });
+          x += bw - 4 + Math.random() * 12;
+        }
+
+        // 前景摩天大樓與窗戶燈光
+        x = -10;
+        while (x < W + 20) {
+          const bw = 24 + Math.random() * 52;
+          const bh = 30 + Math.random() * Math.min(horizonY * 0.28, 130);
+          const windows = [];
+          const cols = Math.max(2, Math.floor((bw - 8) / 8));
+          const rows = Math.max(3, Math.floor((bh - 10) / 10));
+
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              if (Math.random() < 0.34) {
+                windows.push({
+                  wx: x + 5 + c * 8,
+                  wy: horizonY - bh + 8 + r * 10,
+                  color: Math.random() < 0.78
+                    ? 'rgba(255, 222, 150, 0.85)'
+                    : 'rgba(186, 230, 253, 0.72)'
+                });
+              }
+            }
+          }
+
+          buildings.push({
+            layer: 1,
+            x,
+            w: bw,
+            h: bh,
+            color: '#090f24',
+            windows,
+            hasSpire: Math.random() < 0.18
+          });
+          x += bw - 2 + Math.random() * 14;
+        }
+
+        renderStaticBackground();
+      }
+
+      // 繪製靜態夜空、地平線微光、彎月、城市與河堤
+      function renderStaticBackground() {
+        bgCanvas.width = Math.max(1, Math.floor(W * dpr));
+        bgCanvas.height = Math.max(1, Math.floor(horizonY * dpr));
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const skyGrad = bgCtx.createLinearGradient(0, 0, 0, horizonY);
+        skyGrad.addColorStop(0, '#02040a');
+        skyGrad.addColorStop(0.55, '#060c1f');
+        skyGrad.addColorStop(0.84, '#0f1833');
+        skyGrad.addColorStop(1, '#1d2240');
+        bgCtx.fillStyle = skyGrad;
+        bgCtx.fillRect(0, 0, W, horizonY);
+
+        const hazeGrad = bgCtx.createRadialGradient(
+          W * 0.5, horizonY, 20,
+          W * 0.5, horizonY, W * 0.65
+        );
+        hazeGrad.addColorStop(0, 'rgba(255, 168, 92, 0.14)');
+        hazeGrad.addColorStop(0.45, 'rgba(99, 102, 241, 0.08)');
+        hazeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        bgCtx.fillStyle = hazeGrad;
+        bgCtx.fillRect(0, horizonY * 0.35, W, horizonY * 0.65);
+
+        // 右上方彎月
+        const moonX = W * 0.84;
+        const moonY = horizonY * 0.18;
+        const moonR = Math.min(22, Math.max(14, W * 0.032));
+        const moonGlow = bgCtx.createRadialGradient(moonX, moonY, moonR * 0.4, moonX, moonY, moonR * 4.5);
+        moonGlow.addColorStop(0, 'rgba(255, 248, 220, 0.25)');
+        moonGlow.addColorStop(1, 'rgba(255, 248, 220, 0)');
+        bgCtx.fillStyle = moonGlow;
+        bgCtx.beginPath();
+        bgCtx.arc(moonX, moonY, moonR * 4.5, 0, Math.PI * 2);
+        bgCtx.fill();
+
+        bgCtx.fillStyle = '#fff9e6';
+        bgCtx.beginPath();
+        bgCtx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+        bgCtx.fill();
+
+        bgCtx.fillStyle = '#040918';
+        bgCtx.beginPath();
+        bgCtx.arc(moonX - moonR * 0.36, moonY - moonR * 0.18, moonR * 0.9, 0, Math.PI * 2);
+        bgCtx.fill();
+
+        // 遠景建築
+        for (const b of buildings) {
+          if (b.layer !== 0) continue;
+          bgCtx.fillStyle = b.color;
+          bgCtx.fillRect(b.x, horizonY - b.h, b.w, b.h);
+          if (b.hasSpire) {
+            bgCtx.fillRect(b.x + b.w * 0.48, horizonY - b.h - 22, 2, 22);
+          }
+        }
+
+        // 前景建築與溫暖窗戶
+        for (const b of buildings) {
+          if (b.layer !== 1) continue;
+          bgCtx.fillStyle = b.color;
+          bgCtx.fillRect(b.x, horizonY - b.h, b.w, b.h);
+          if (b.hasSpire) {
+            bgCtx.fillRect(b.x + b.w * 0.48, horizonY - b.h - 18, 2, 18);
+          }
+          for (const win of b.windows) {
+            bgCtx.fillStyle = win.color;
+            bgCtx.fillRect(win.wx, win.wy, 3.2, 4.2);
+          }
+        }
+
+        // 河堤護欄光點
+        const bankGrad = bgCtx.createLinearGradient(0, horizonY - 4, 0, horizonY);
+        bankGrad.addColorStop(0, 'rgba(255, 220, 150, 0)');
+        bankGrad.addColorStop(1, 'rgba(255, 214, 130, 0.38)');
+        bgCtx.fillStyle = bankGrad;
+        bgCtx.fillRect(0, horizonY - 4, W, 4);
+
+        for (let lx = 12; lx < W; lx += 36) {
+          bgCtx.fillStyle = 'rgba(255, 232, 179, 0.88)';
+          bgCtx.beginPath();
+          bgCtx.arc(lx, horizonY - 1.5, 1.5, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+      }
+
+      // 爆炸光暈
+      class Flash {
+        constructor(x, y, radius, color) {
+          this.x = x;
+          this.y = y;
+          this.radius = radius;
+          this.color = color;
+          this.alpha = 0.85;
+        }
+        update() {
+          this.alpha -= 0.045;
+          return this.alpha > 0;
+        }
+        draw(c) {
+          const grad = c.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${this.alpha})`);
+          grad.addColorStop(0.35, this.color.replace('rgb(', 'rgba(').replace(')', `, ${this.alpha * 0.5})`));
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          c.fillStyle = grad;
+          c.beginPath();
+          c.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+
+      // 一般煙火粒子
+      class Spark {
+        constructor(x, y, vx, vy, color, gravity, size, drag, canCrackle) {
+          this.x = x;
+          this.y = y;
+          this.prevX = x;
+          this.prevY = y;
+          this.vx = vx;
+          this.vy = vy;
+          this.color = color;
+          this.gravity = gravity;
+          this.size = size;
+          this.drag = drag;
+          this.canCrackle = canCrackle;
+          this.alpha = 1;
+          this.decay = 0.011 + Math.random() * 0.012;
+          this.twinkle = Math.random() * Math.PI * 2;
+        }
+        update() {
+          this.prevX = this.x;
+          this.prevY = this.y;
+          this.vx *= this.drag;
+          this.vy *= this.drag;
+          this.vy += this.gravity;
+          this.x += this.vx;
+          this.y += this.vy;
+          this.alpha -= this.decay;
+
+          if (this.canCrackle && this.alpha < 0.35 && Math.random() < 0.04) {
+            this.canCrackle = false;
+            flashes.push(new Flash(this.x, this.y, 18, 'rgb(255, 255, 220)'));
+          }
+          return this.alpha > 0.02;
+        }
+        draw(c) {
+          const flick = 0.78 + 0.22 * Math.sin(this.twinkle + this.alpha * 25);
+          c.globalAlpha = Math.max(0, this.alpha * flick);
+          c.strokeStyle = this.color;
+          c.lineWidth = this.size;
+          c.lineCap = 'round';
+          c.beginPath();
+          c.moveTo(this.prevX, this.prevY);
+          c.lineTo(this.x, this.y);
+          c.stroke();
+
+          c.fillStyle = '#ffffff';
+          c.beginPath();
+          c.arc(this.x, this.y, this.size * 0.55, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+
+      // 文字煙火粒子（飛向目標筆畫，停留閃爍約 3 秒再慢慢飄散）
+      class TextSpark {
+        constructor(startX, startY, targetX, targetY, color, isCore) {
+          this.x = startX;
+          this.y = startY;
+          this.tx = targetX;
+          this.ty = targetY;
+          this.color = color;
+          this.isCore = isCore;
+          this.size = isCore ? 1.85 : 1.5;
+          this.state = 'form';
+          this.holdTimer = 175 + Math.floor(Math.random() * 28);
+          this.vx = (Math.random() - 0.5) * 0.7;
+          this.vy = -0.2 + Math.random() * 0.45;
+          this.alpha = 1;
+          this.phase = Math.random() * Math.PI * 2;
+        }
+        update() {
+          if (this.state === 'form') {
+            this.x += (this.tx - this.x) * 0.16;
+            this.y += (this.ty - this.y) * 0.16;
+            if (Math.hypot(this.tx - this.x, this.ty - this.y) < 1.2) {
+              this.x = this.tx;
+              this.y = this.ty;
+              this.state = 'hold';
+            }
+          } else if (this.state === 'hold') {
+            this.holdTimer--;
+            this.phase += 0.15;
+            if (this.holdTimer <= 0) {
+              this.state = 'fade';
+              this.vx = (Math.random() - 0.5) * 0.9 + 0.18;
+              this.vy = (Math.random() - 0.5) * 0.55;
+            }
+          } else {
+            this.vy += 0.028;
+            this.vx *= 0.985;
+            this.x += this.vx;
+            this.y += this.vy;
+            this.alpha -= 0.011 + Math.random() * 0.008;
+          }
+          return this.alpha > 0.02;
+        }
+        draw(c) {
+          const twinkle = this.state === 'hold'
+            ? 0.78 + 0.22 * Math.sin(this.phase)
+            : 1;
+          c.globalAlpha = Math.max(0, this.alpha * twinkle);
+          c.fillStyle = this.isCore ? '#ffffff' : this.color;
+          c.beginPath();
+          c.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+
+      // 升空火箭
+      class Rocket {
+        constructor(startX, targetX, targetY, palette, textPayload = null) {
+          this.x = startX;
+          this.y = horizonY + 8;
+          this.tx = targetX;
+          this.ty = targetY;
+          this.palette = palette;
+          this.textPayload = textPayload;
+          this.speed = textPayload ? 11.5 : 8.5 + Math.random() * 2.5;
+          const angle = Math.atan2(targetY - this.y, targetX - this.x);
+          this.vx = Math.cos(angle) * this.speed;
+          this.vy = Math.sin(angle) * this.speed;
+          this.trail = [];
+          this.done = false;
+          playLaunchSound();
+        }
+        update() {
+          this.trail.push({ x: this.x, y: this.y });
+          if (this.trail.length > 9) this.trail.shift();
+
+          this.x += this.vx;
+          this.y += this.vy;
+
+          if (this.y <= this.ty || Math.hypot(this.tx - this.x, this.ty - this.y) < 12) {
+            this.done = true;
+            if (this.textPayload) {
+              explodeText(W / 2, this.ty, this.textPayload, this.palette);
+            } else {
+              explodeNormal(this.x, this.y, this.palette);
+            }
+          }
+        }
+        draw(c) {
+          for (let i = 0; i < this.trail.length; i++) {
+            const pt = this.trail[i];
+            c.globalAlpha = (i + 1) / this.trail.length * 0.7;
+            c.fillStyle = this.palette[1];
+            c.beginPath();
+            c.arc(pt.x, pt.y, 1.4 + (i / this.trail.length) * 1.4, 0, Math.PI * 2);
+            c.fill();
+          }
+          c.globalAlpha = 1;
+          c.fillStyle = '#ffffff';
+          c.beginPath();
+          c.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+
+      // 一般煙火爆炸
+      function explodeNormal(x, y, palette) {
+        playBurstSound(false);
+        flashes.push(new Flash(x, y, 95, 'rgb(255, 224, 150)'));
+
+        const count = 85 + Math.floor(Math.random() * 45);
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.08;
+          const speed = (2.2 + Math.random() * 4.4) * (i % 2 === 0 ? 1 : 0.72);
+          const color = i % 3 === 0 ? palette[0] : (i % 2 === 0 ? palette[1] : palette[2]);
+          particles.push(new Spark(
+            x, y,
+            Math.cos(angle) * speed,
+            Math.sin(angle) * speed,
+            color,
+            0.055,
+            1.7 + Math.random() * 1.1,
+            0.96,
+            Math.random() < 0.25
+          ));
+        }
+      }
+
+      // 文字煙火爆炸（離屏 Canvas 高密度像素取樣 + 精準置中）
+      function explodeText(centerX, centerY, rawText, palette) {
+        const text = rawText.trim();
+        if (!text) return;
+
+        const strictCenterX = W / 2;
+        playBurstSound(true);
+        flashes.push(new Flash(strictCenterX, centerY, 170, 'rgb(255, 210, 120)'));
+
+        let lines = [text];
+        if (text.includes(' ') && text.length > 5) {
+          const parts = text.split(/\s+/);
+          const mid = Math.ceil(parts.length / 2);
+          lines = [parts.slice(0, mid).join(' '), parts.slice(mid).join(' ')];
+        } else if (text.length > 5) {
+          const mid = Math.ceil(text.length / 2);
+          lines = [text.slice(0, mid), text.slice(mid)];
+        }
+
+        const safeMaxWidth = Math.min(W * 0.8, 860);
+        const maxDrawHeight = horizonY * 0.56;
+        const cw = Math.max(240, Math.floor(W * 1.25));
+        const ch = Math.max(140, Math.floor(maxDrawHeight * 1.25));
+
+        textCanvas.width = cw;
+        textCanvas.height = ch;
+        textCtx.setTransform(1, 0, 0, 1, 0, 0);
+        textCtx.clearRect(0, 0, cw, ch);
+
+        let fontSize = lines.length === 1
+          ? Math.min(96, safeMaxWidth / Math.max(1, text.length * 0.9))
+          : Math.min(82, ch * 0.34);
+        const fontFamily = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
+        textCtx.font = `900 ${fontSize}px ${fontFamily}`;
+
+        const widest = Math.max(...lines.map(l => textCtx.measureText(l).width));
+        if (widest > safeMaxWidth) {
+          fontSize = fontSize * (safeMaxWidth / widest);
+          textCtx.font = `900 ${fontSize}px ${fontFamily}`;
+        }
+
+        textCtx.fillStyle = '#ffffff';
+        textCtx.textAlign = 'center';
+        textCtx.textBaseline = 'middle';
+
+        const lineHeight = fontSize * 1.28;
+        const startY = ch / 2 - ((lines.length - 1) * lineHeight) / 2;
+        lines.forEach((line, idx) => {
+          textCtx.fillText(line, cw / 2, startY + idx * lineHeight);
+        });
+
+        const imgData = textCtx.getImageData(0, 0, cw, ch).data;
+        const step = W < 640 ? 3 : 5;
+        let points = [];
+        let minX = cw;
+        let maxX = 0;
+        let minY = ch;
+        let maxY = 0;
+
+        for (let y = 0; y < ch; y += step) {
+          for (let x = 0; x < cw; x += step) {
+            if (imgData[(y * cw + x) * 4 + 3] > 140) {
+              points.push({ x, y });
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (points.length === 0) return;
+
+        const boundCenterX = (minX + maxX) / 2;
+        const boundCenterY = (minY + maxY) / 2;
+
+        const maxPoints = W < 640 ? 1200 : 1650;
+        if (points.length > maxPoints) {
+          const ratio = Math.ceil(points.length / maxPoints);
+          points = points.filter((_, i) => i % ratio === 0);
+        }
+
+        const mainColor = palette[1];
+        const accentColor = palette[2];
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          const isCore = Math.random() < 0.28;
+          const color = Math.random() < 0.65 ? mainColor : accentColor;
+          particles.push(new TextSpark(
+            strictCenterX,
+            centerY,
+            strictCenterX + (p.x - boundCenterX),
+            centerY + (p.y - boundCenterY),
+            color,
+            isCore
+          ));
+        }
+
+        for (let i = 0; i < 48; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 2.6 + Math.random() * 4.2;
+          particles.push(new Spark(
+            strictCenterX, centerY,
+            Math.cos(angle) * speed,
+            Math.sin(angle) * speed,
+            palette[0],
+            0.03,
+            1.5,
+            0.945,
+            false
+          ));
+        }
+      }
+
+      function launchSkyFirework(targetX, targetY) {
+        const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+        const startX = targetX + (Math.random() - 0.5) * 60;
+        rockets.push(new Rocket(startX, targetX, targetY, palette, null));
+      }
+
+      function launchTextFirework(text) {
+        const clean = text.trim();
+        if (!clean) return;
+        const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+        const centerX = W / 2;
+        const targetY = horizonY * 0.36;
+        rockets.push(new Rocket(centerX, centerX, targetY, palette, clean));
+      }
+
+      function handleResize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        horizonY = Math.floor(H * 0.68);
+
+        canvas.width = Math.max(1, Math.floor(W * dpr));
+        canvas.height = Math.max(1, Math.floor(H * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        skyCanvas.width = Math.max(1, Math.floor(W * dpr));
+        skyCanvas.height = Math.max(1, Math.floor(horizonY * dpr));
+        skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        buildSceneAssets();
+      }
+
+      // 事件綁定
+      launchBtn.addEventListener('click', () => {
+        initAudio();
+        launchTextFirework(textInput.value || '2027 創意升級');
+      });
+
+      textInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          initAudio();
+          launchTextFirework(textInput.value || '2027 創意升級');
+          textInput.blur();
+        }
+      });
+
+      barrageBtn.addEventListener('click', () => {
+        initAudio();
+        for (let i = 0; i < 6; i++) {
+          setTimeout(() => {
+            const tx = W * (0.14 + Math.random() * 0.72);
+            const ty = horizonY * (0.16 + Math.random() * 0.44);
+            launchSkyFirework(tx, ty);
+          }, i * 190);
+        }
+      });
+
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        soundLabel.textContent = soundEnabled ? '音效開' : '音效關';
+        if (soundEnabled) initAudio();
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        initAudio();
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const targetY = y < horizonY ? y : Math.max(60, horizonY - (y - horizonY) * 0.8);
+        launchSkyFirework(x, targetY);
+      });
+
+      window.addEventListener('resize', handleResize);
+
+      // 背景氛圍自動施放
+      setInterval(() => {
+        if (document.hidden) return;
+        if (particles.length < 2000) {
+          const tx = W * (0.12 + Math.random() * 0.76);
+          const ty = horizonY * (0.16 + Math.random() * 0.44);
+          launchSkyFirework(tx, ty);
+        }
+      }, 2500);
+
+      // 主動畫迴圈
+      let time = 0;
+      function animate() {
+        time += 0.016;
+
+        // 1) 在離屏 skyCanvas 繪製夜空與閃爍星星
+        skyCtx.globalCompositeOperation = 'source-over';
+        skyCtx.globalAlpha = 1;
+        skyCtx.drawImage(bgCanvas, 0, 0, W, horizonY);
+
+        for (const s of stars) {
+          const twinkle = s.baseAlpha + 0.3 * Math.sin(time * 2 + s.phase);
+          skyCtx.globalAlpha = Math.max(0.08, Math.min(1, twinkle));
+          skyCtx.fillStyle = '#f8fafc';
+          skyCtx.beginPath();
+          skyCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          skyCtx.fill();
+        }
+        skyCtx.globalAlpha = 1;
+
+        // 2) 更新與繪製煙火（lighter 疊加模式營造真實光暈）
+        skyCtx.globalCompositeOperation = 'lighter';
+
+        for (let i = flashes.length - 1; i >= 0; i--) {
+          if (!flashes[i].update()) {
+            flashes.splice(i, 1);
+          } else {
+            flashes[i].draw(skyCtx);
+          }
+        }
+
+        for (let i = rockets.length - 1; i >= 0; i--) {
+          rockets[i].update();
+          rockets[i].draw(skyCtx);
+          if (rockets[i].done) rockets.splice(i, 1);
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          if (!particles[i].update()) {
+            particles.splice(i, 1);
+          } else {
+            particles[i].draw(skyCtx);
+          }
+        }
+
+        skyCtx.globalCompositeOperation = 'source-over';
+        skyCtx.globalAlpha = 1;
+
+        // 3) 繪製天空至主畫布
+        ctx.drawImage(skyCanvas, 0, 0, W, horizonY);
+
+        // 4) 繪製寬闊河面與即時波紋倒影
+        const waterH = H - horizonY;
+        const waterGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+        waterGrad.addColorStop(0, '#091024');
+        waterGrad.addColorStop(0.45, '#040814');
+        waterGrad.addColorStop(1, '#02040a');
+        ctx.fillStyle = waterGrad;
+        ctx.fillRect(0, horizonY, W, waterH);
+
+        const sliceHeight = 3;
+        ctx.save();
+        ctx.globalAlpha = 0.62;
+        for (let wy = 0; wy < waterH; wy += sliceHeight) {
+          const progress = wy / waterH;
+          const srcY = horizonY - 1 - (wy * (horizonY / waterH) * 0.92);
+          if (srcY < 0) continue;
+
+          const waveAmp = 1.2 + progress * 7.5;
+          const waveX =
+            Math.sin(wy * 0.14 - time * 2.2) * waveAmp +
+            Math.cos(wy * 0.07 + time * 1.4) * (waveAmp * 0.45);
+
+          ctx.drawImage(
+            skyCanvas,
+            0, srcY * dpr, W * dpr, Math.max(1, sliceHeight * dpr),
+            waveX, horizonY + wy, W, sliceHeight + 0.6
+          );
+        }
+        ctx.restore();
+
+        ctx.fillStyle = waterGrad;
+        ctx.globalAlpha = 0.3;
+        ctx.fillRect(0, horizonY, W, waterH);
+        ctx.globalAlpha = 1;
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY + 0.5);
+        ctx.lineTo(W, horizonY + 0.5);
+        ctx.stroke();
+
+        requestAnimationFrame(animate);
+      }
+
+      // 初始化並啟動
+      window.addEventListener('load', () => {
+        handleResize();
+        animate();
+        // 載入後約 0.8 秒自動施放「2027 創意升級」
+        setTimeout(() => {
+          launchTextFirework(textInput.value || '2027 創意升級');
+        }, 800);
+      });
+    })();
+  </script>
+</body>
+</html>
