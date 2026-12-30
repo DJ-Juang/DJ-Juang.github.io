@@ -745,14 +745,14 @@
       // 事件綁定
       launchBtn.addEventListener('click', () => {
         initAudio();
-        launchTextFirework(textInput.value || '2027 創意升級');
+        launchTextFirework(textInput.value || '2027 開明創意升級');
       });
 
       textInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           initAudio();
-          launchTextFirework(textInput.value || '2027 創意升級');
+          launchTextFirework(textInput.value || '2027 開明創意升級');
           textInput.blur();
         }
       });
@@ -895,9 +895,9 @@
       window.addEventListener('load', () => {
         handleResize();
         animate();
-        // 載入後約 0.8 秒自動施放「2027 創意升級」
+        // 載入後約 0.8 秒自動施放「2027 開明創意升級」
         setTimeout(() => {
-          launchTextFirework(textInput.value || '2027 創意升級');
+          launchTextFirework(textInput.value || '2027 開明創意升級');
         }, 800);
       });
     })();
